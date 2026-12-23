@@ -6,14 +6,14 @@ One static Bearer API key per WordPress user, for integrations that need a crede
 
 - Generates one key per user: `hands_` followed by 64 hex characters from `random_bytes(32)` — a 256-bit secret.
 - Stores only the key's SHA-256 hash, in user meta. The raw key is shown exactly once, at generation, and cannot be recovered afterwards — only replaced.
-- Authenticates any request carrying `Authorization: Bearer <key>` through WordPress's standard `determine_current_user` filter. The request then acts with exactly the key owner's own capabilities — nothing more.
+- Authenticates REST and XML-RPC requests carrying `Authorization: Bearer <key>` through WordPress's standard `determine_current_user` filter. The request then acts with exactly the key owner's own capabilities — nothing more. A presented-but-invalid key gets an explicit 401 on REST routes instead of silently degrading to anonymous.
 - Authentication only, never a lockdown. Requests without a key pass through untouched, so anonymous REST — oEmbed, embeds, public endpoints — behaves exactly as WordPress core leaves it.
 - Generate, regenerate, and revoke from the user's profile screen. Revoking deletes the stored hash and kills the key immediately. Uninstalling removes all key material for all users.
 
 ## Requirements
 
 - WordPress (developed and running on 7.2), PHP 7.4 or later.
-- **HTTPS.** A Bearer key is a reusable credential; over plain HTTP, anyone on the path can read it. Treat HTTPS as a hard deployment requirement. (Code-level enforcement, with an escape hatch for local development, lands in v0.2.)
+- **HTTPS.** A Bearer key is a reusable credential; over plain HTTP, anyone on the path can read it. Since v0.2 the plugin enforces this in code: key authentication is refused unless the request is HTTPS. The `api_hands_allow_http` filter exists as a deliberate escape hatch for local development only — never enable it on a public site.
 - Single-site installs. Multisite is not yet tested and is not claimed.
 
 ## Install
@@ -34,9 +34,9 @@ One static Bearer API key per WordPress user, for integrations that need a crede
 
 ## Known tradeoffs, recorded honestly
 
-- **One-time display (v0.1.x):** the new key reaches its single display via a server-side transient that lives at most 120 seconds and is deleted on first view. That means the raw key exists briefly in the options table, and a database backup taken in that exact window would contain it. This is removed in v0.2, where the key is rendered directly in the generation response with no-cache headers and never stored at all. The v0.2 guarantee reads: "The raw credential is never persistently stored server-side. It exists only during generation and in the one-time response delivered to the authenticated user."
+- **One-time display (v0.2):** the new key is rendered directly in the generation response — never stored, never in a URL — with no-cache headers. The guarantee: "The raw credential is never persistently stored server-side. It exists only during generation and in the one-time response delivered to the authenticated user." (In v0.1.x the key reached its display via a 120-second server-side transient; that plaintext moment is gone. Uninstall still purges any transient an older install may have left behind.)
 - **Action links (GET):** generate / regenerate / revoke are nonce-protected action links — the idiom WordPress core itself uses for admin actions — because the profile screen is already one large form and cannot host a nested one. GET and POST are not semantically identical; a nonce link could in theory be followed by a prefetcher or scanner. The nonce is short-lived and session-tied, the capability check stands behind it, and the links only render for users who could perform the action anyway. A confirmation step is recorded as future hardening.
-- **Filter scope (v0.1.x):** `determine_current_user` is a global filter, so a valid key can authenticate non-REST requests too, always as its owner — the same behavior as core application passwords. Scoping the filter to API requests only is planned for v0.2 so the code matches the "REST API auth" description exactly.
+- **Filter scope (v0.2):** authentication is scoped to API requests (REST and XML-RPC), so the code matches the "REST API auth" description exactly. Ordinary page loads and the admin are never authenticated by a key. Token shape (`hands_` + 64 lowercase hex) is validated before any hashing or lookup.
 
 ## Forks
 
